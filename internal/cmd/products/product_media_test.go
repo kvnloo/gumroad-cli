@@ -37,7 +37,7 @@ func newProductMediaServers(t *testing.T) *productMediaServers {
 	t.Helper()
 
 	s := &productMediaServers{}
-	s.direct = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.direct = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPut {
 			t.Errorf("direct upload got %s, want PUT", r.Method)
 			http.Error(w, "bad method", http.StatusMethodNotAllowed)
@@ -50,6 +50,10 @@ func newProductMediaServers(t *testing.T) *productMediaServers {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(s.direct.Close)
+
+	prev := s3HTTPClientForTesting
+	s3HTTPClientForTesting = s.direct.Client()
+	t.Cleanup(func() { s3HTTPClientForTesting = prev })
 	return s
 }
 
@@ -763,10 +767,13 @@ func TestDirectUploadProductMediaRejectsIncompleteServerResponses(t *testing.T) 
 }
 
 func TestPutDirectUploadReportsServerBody(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "storage unavailable", http.StatusBadGateway)
 	}))
 	defer server.Close()
+	prev := s3HTTPClientForTesting
+	s3HTTPClientForTesting = server.Client()
+	t.Cleanup(func() { s3HTTPClientForTesting = prev })
 
 	path := writeMediaFixture(t, "cover.jpg", jpegFixtureContents())
 	media, err := describeSingleProductMedia(requestedProductMedia{Kind: productMediaCover, Path: path})
